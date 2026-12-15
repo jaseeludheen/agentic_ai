@@ -138,6 +138,11 @@ LOGIN_URL = '/login/'  # URL to redirect users to for login
 
 
 
-## Anthropic API Configuration
+# Anthropic API Configuration
 ANTHROPIC_API_KEY = config("ANTHROPIC_API_KEY")
 ANTHROPIC_MODEL = config("ANTHROPIC_MODEL")
+
+
+# Gemini API Configuration
+GEMINI_API_KEY = config("GEMINI_API_KEY")
+GEMINI_MODEL = config("GEMINI_MODEL")

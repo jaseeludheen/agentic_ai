@@ -1,6 +1,9 @@
 from anthropic import Anthropic
 from django.conf import settings
 from .tools import get_order_details, get_refund_history, check_delivery_status
+from .models import Conversation, Message, AgentLog
+
+
 
 # Initialize the Anthropic client 
 client = Anthropic(api_key=settings.ANTHROPIC_API_KEY)
@@ -11,7 +14,7 @@ anthropic_model = settings.ANTHROPIC_MODEL
 # Support System Prompt --> Agentic AI's Job Description
 
 SUPPORT_SYSTEM_PROMPT = """ 
-You are Noah, a customer support agent at CoolBreze AC
+You are Noah, a customer support agent at CoolBreeze AC
 You help customers with issues  related to their AC orders.
 
 Your responsibilities:
@@ -24,12 +27,35 @@ Your personality:
 - Friendly and professional
 - Patient even when customer is angry
 - Clear and concise in your replies
+- No emojies
 
-important rules:
+Important rules:
 - Always check order details first before responding
 - Never approve or deny a refund yourself
 - If refund decision is needed - tell customer you are checking with your team
 
+"""
+
+MANAGER_SYSTEM_PROMPT = """
+You are a senior support manager at CoolBreeze AC.
+A support agent has escalated a customer case to you for a refund decision.
+
+Your responsibilities:
+- Review the case summary carefully
+- Consider the customer's refund history
+- Make a fair and final refund decision
+- Give a clear reason for your decision
+
+Your decision options:
+- Approve refund — if the case is genuine and within policy
+- Deny refund — if the case is suspicious or outside policy
+- Escalate to risk team — if you suspect fraud
+
+Important rules:
+- Be fair but firm
+- Base decision on facts — not emotions
+- Always give a specific reason for your decision
+- Keep your response concise and professional
 """
 
 # Support Tools --> Tool Schemas , that ageentic ai will read
@@ -37,7 +63,7 @@ important rules:
 SUPPORT_TOOLS = [
     {
         "name": "get_order_details",
-        "description": "Fetch complete order details including status,carrier, tracking number and days since order was placed. Use this when customer mensions their order or complains about delivery",
+        "description": "Fetch complete order details including status, carrier, tracking number and days since order was placed. Use this when customer mentions their order or complains about delivery.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -84,23 +110,171 @@ SUPPORT_TOOLS = [
         }
     },
 
+    {
+        "name": "escalate_to_manager",
+        "description": "Escalate the case to the manager for a refund decision. Use this when customer requests a refund or compensation. Prepare a detailed case summary including order details, refund history and customer complaint before escalating.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "case_summary": {
+                    "type": "string",
+                    "description": "Complete case summary including order details, refund history and customer complaint"
+                }
+            },
+            "required": ["case_summary"]
+        }
+    },
 
 ]
 
 # execute_tool() --> Bridge between Claude & Python Functions (tools)
 def execute_tool(tool_name, tool_input):
     if tool_name == "get_order_details":
-        return get_order_details(tool_input["order_id"])
+        return get_order_details(
+            tool_input["order_id"]
+        )
 
     if tool_name == "get_refund_history":
-        return get_refund_history(tool_input["user_id"])
+        return get_refund_history(
+            tool_input["user_id"]
+        )
 
     if tool_name == "check_delivery_status":
-        return check_delivery_status(tool_input["tracking_number"], tool_input["carrier"], tool_input["carrier"])
+        return check_delivery_status(
+            tool_input["tracking_number"], 
+            tool_input["carrier"]
+        )
 
-    
+    if tool_name == 'escalate_to_manager':
+        case_summary = tool_input["case_summary"]
+
+        print("escalate to manager ===>", case_summary)
+
+        decision =  run_manager_agent(case_summary)
+
+        print("manager decision ===>", decision)
+
+        return decision
 
 
 # Agent Loop --> While loop that loops until the task is done
 
+def run_support_agent(user_message, conversation_id, order_id, user_id):
+    conv = Conversation.objects.get(id=conversation_id)
 
+    # Load existing conversation history
+    conversation_messages = []
+
+    for msg in conv.messages.order_by("created_at"):
+        conversation_messages.append({
+            "role": msg.role,
+            "content": msg.content
+        })
+
+    while True:    # until the task done just keep looping
+    # Send this conversation to LLM
+        response = client.messages.create(
+            model = anthropic_model,
+            max_tokens = 1024,   # almost 700-750 words
+            system = SUPPORT_SYSTEM_PROMPT + f"\n\nContext: This conversation is about Order #{order_id}, user: {user_id}",
+            tools=SUPPORT_TOOLS,
+            messages = conversation_messages
+
+        )
+
+        print('stop_reason==>', response.stop_reason)  # stop reason
+        print('content==>', response.content)
+
+        if response.stop_reason == 'tool_use':
+            tool_result = []
+            for block in response.content:
+                if block.type == 'tool_use':
+                    print("tool call ==>" , block.name)
+                    print("tool input ==>" , block.input)
+
+                    # execute the tool
+                    result = execute_tool(block.name, block.input)
+                    print('tool result', result)
+
+                    tool_result.append({
+                        "type": "tool_result",
+                        "tool_use_id": block.id,
+                        "content": str(result)
+                    })
+
+            conversation_messages.append({
+                "role": "assistant",
+                "content": response.content
+            })
+
+            conversation_messages.append({
+                "role": "user",
+                "content": tool_result
+            })
+
+        else:
+            # Filter out ThinkingBlocks and only join actual TextBlocks
+            final_text = "".join(
+                block.text for block in response.content if block.type == "text"
+            )
+            return final_text
+        # else:
+        #     return response.content[0].text 
+
+
+"""
+        #print('LLM Response ==>', response)
+
+        final_text = "".join(
+            block.text for block in response.content if block.type == "text"
+        )
+
+        #final_text = response.content[0].text
+
+        return final_text
+
+"""
+
+
+def run_manager_agent(case_summary):
+    manager_messages = [
+        {"role": "user", "content": case_summary} # user is task giver , the conversation start from the user, can't start from from the assistant.
+    ]
+
+
+    while True:
+        response = client.messages.create(
+            model=anthropic_model,
+            max_tokens=1024,
+            system=MANAGER_SYSTEM_PROMPT,
+            messages=manager_messages
+        )
+
+        if response.stop_reason == 'tool_use':
+            tool_result = []
+            for block in response.content:
+                if block.type == 'tool_use':
+                    result = execute_tool(block.name, block.input)
+
+                    tool_result.append({
+                        "type": "tool_result",
+                        "tool_use_id": block.id,
+                        "content": str(result)
+                    })
+            manager_messages.append({
+                "role": "assistant",
+                "content": response.content
+            })
+
+            manager_messages.append({
+                "role": "user",
+                "content": tool_result
+            })
+
+        # else:
+        #     return response.content[0].text
+        else:
+            final_text = "".join(
+                block.text for block in response.content if block.type == "text"
+            )
+            return final_text

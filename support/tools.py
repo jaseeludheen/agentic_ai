@@ -15,7 +15,7 @@ def get_order_details(order_id):
             "tracking_number": order.tracking_number,
             "delivery_address": order.delivery,
             "ordered_on": order.created_at.strftime("%d %b %Y"), # 01 JAN 2026
-            "days_since_ordered": (timezone.now() - order.created_at).days,   # 4 days
+            "days_since_order": (timezone.now() - order.created_at).days,   # 4 days
         }
     except Order.DoesNotExist:
         return {"error": f"Order #{order_id} not found."}

@@ -19,7 +19,7 @@ class Conversation(models.Model):
 class Message(models.Model):
     ROLE_CHOICES = [
         ("user", "User"),
-        ("agent", "Agent"),
+        ("assistant", "Assistant"),
     ]
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="messages")
     role = models.CharField(max_length=20, choices=ROLE_CHOICES)
@@ -27,7 +27,7 @@ class Message(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
-    def ___str__(self):
+    def __str__(self):
         return f"{self.role}: {self.content[:50]}"   # Agent: We are checking your request, please wait...
     
 

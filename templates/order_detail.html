@@ -220,6 +220,7 @@
     .agent-message{
       background: #f3f4f6;
       border-radius: 0 10px 10px 10px;
+      white-space: pre-line;
     }
 
      .agent-message:hover {
@@ -344,10 +345,30 @@
 
         <!-- Chat Area -->
           <div id="chat-messages" class="chat-messages p-3 d-flex flex-column gap-2">
-            <div class="agent-message p-2 px-3 mb-2" style="font-size: 13px; max-width: 85%">
-              Hi User, I'm Nora, your AI support agent. How can I assist you with your order today?
 
-            </div>
+            {% if conversation %}
+            <!-- Display previous messages if any -->
+            {%for msg in previous_messages %}
+
+              {% if msg.role == 'user'%}
+                <div class="customer-message p-2 px-3" style="font-size: 13px; max-width: 85%">
+                  {{ msg.content }}
+                </div>
+              {% else %}
+                <div class="agent-message p-2 px-3" style="font-size: 13px; max-width: 85%">
+                  {{ msg.content }}
+                </div>
+              {% endif %}
+
+            {% endfor %}
+
+            {% else %}
+              <div class="agent-message p-2 px-3 mb-2" style="font-size: 13px; max-width: 85%">
+                Hi {{ request.user.first_name }}, I'm Nora, your AI support agent. How can I assist you with your order today?
+              </div>
+            {% endif %}
+
+
           </div>
         <!-- Chat footer -->
         <div class="card-footer d-flex">
@@ -370,13 +391,21 @@
       <div id="typing-indicator" class="agent-message p-2" style="font-size: 13px; max-width: 85%">
         Typing....
       </div>
-      `)
+      `);
       messages.scrollTop = messages.scrollHeight;
     }
 
-    function hideTyping(){
+    {% comment %} function hideTyping(){
       document.getElementById("typing-indicator").remove();
+    } {% endcomment %}
+    
+    function hideTyping(){
+    const indicator = document.getElementById("typing-indicator");
+
+    if (indicator) {
+        indicator.remove();
     }
+}
 
     // show the chat box and hide the help card
     function showChat() {
@@ -416,9 +445,10 @@
         appendMessage(message, "customer")
 
         input.value = "";
+        input.disabled = true;
 
         // show typing after 2 seconds
-        setTimeout( () => showTyping(), 2000 ); 
+        const typingTimeout = setTimeout( () => showTyping(), 1000 ); 
 
         // send message to django view
         try{
@@ -435,21 +465,28 @@
           // console.log('response ==>', await response.json());
           const data = await response.json()
           hideTyping();
-          appendMessage(data.reply, "agent")
+          appendMessage(data.reply, "agent");
+          input.disabled = false;
+          input.focus();
+
         }catch(error){
 
           console.error("Error: ", error)
           appendMessage("Sorry, something went wrong.", "agent")
+          input.disabled = false;
+          input.focus();
 
+        } finally {
+          clearTimeout(typingTimeout);
+          hideTyping();
         }
+    }
 
-    // Optional: Handle pressing Enter to send message
-    document.getElementById("chat-input").addEventListener("keypress", function(e) {
-        if (e.key === "Enter") sendMessage();
-            
+    // Send message on Enter key
+    document.getElementById("chat-input").addEventListener("keydown", function(e) {
+      if (e.key === "Enter") sendMessage();
     });
 
-  } 
 </script>
 </body>
 </html>
