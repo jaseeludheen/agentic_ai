@@ -59,7 +59,8 @@ Important rules:
 - Always check order details first before responding
 - Never approve or deny a refund yourself
 - If refund decision is needed - tell customer you are checking with your team
-
+- Never use bold text, bullet points or any markdown formatting. Plain text only.
+- Keep replies concise and conversational. Maximum 3-4 sentences. No long paragraphs.
 """
 
 MANAGER_SYSTEM_PROMPT = """
@@ -298,7 +299,7 @@ def run_support_agent(user_message, conversation_id, order_id, user_id):
             )
 
             # log final reply
-            AgentLog.objects.create(conversation=conv, event_type="final", message=response.content[0].text)
+            AgentLog.objects.create(conversation=conv, event_type="final", message=final_text)
             return final_text
         # else:
         #     return response.content[0].text 
@@ -364,7 +365,10 @@ def run_manager_agent(case_summary, conversation_id):
         # else:
         #     return response.content[0].text
         else:
-            decision = response.content[0].text
+            # decision = response.content[0].text
+            decision = "".join(
+                block.text for block in response.content if block.type == "text"
+            )
             AgentLog.objects.create(conversation=conv, event_type="manager", message=f"Decision: {decision[:200]}")
 
             # final_text = "".join(
@@ -422,7 +426,10 @@ def run_risk_agent(user_id, conversation_id):
             })
         else:
             # return response.content[0].text
-            verdict = response.content[0].text
+            # verdict = response.content[0].text
+            verdict = "".join(
+                block.text for block in response.content if block.type == "text"
+            )
             AgentLog.objects.create(conversation=conv, event_type="risk", message=f"Verdict: {verdict[:200]}")
             return verdict
             
