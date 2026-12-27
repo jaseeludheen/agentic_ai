@@ -83,10 +83,12 @@ def conversation_stream(request, conversation_id):
         finally:
             unsubscribe(conversation_id, q)
 
-
     # generator function.
     # yield keyword turns a regular Python function into a generator function.
     # we can send the events chunk by chunk,
-    return StreamingHttpResponse(event_stream(conversation_id), content_type="text/event-stream")
+    response = StreamingHttpResponse(event_stream(conversation_id), content_type="text/event-stream")
+    response["Cache-Control"] = "no-cache"
+    response["X-Accel-Buffering"] = "no"  # Disable buffering for Nginx
+    return response
     
     
