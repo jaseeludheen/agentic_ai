@@ -1,1 +1,1 @@
-web: gunicorn agentic_ai.wsgi --bind 0.0.0.0:$PORT
+web: gunicorn agentic_ai_main.wsgi --bind 0.0.0.0:$PORT
